@@ -73,13 +73,28 @@
                 border-radius: 2px; 
                 font-family: var(--vscode-font-family);
                 font-size: var(--vscode-font-size);"> &#10010; </button>
-            <select id="datasets-select"style="
-                display: none;
-                background-color: var(--vscode-dropdown-background); 
-                color: var(--vscode-dropdown-foreground); 
-                border: 1px solid var(--vscode-dropdown-border); 
-                font-family: var(--vscode-font-family);
-                font-size: var(--vscode-font-size);"></select>
+            <div id="dataset-search-box" style="display: none; margin-top: 5px;">
+                <input id="dataset-search-input" type="text" placeholder="Search datasets..." style="
+                    box-sizing: border-box;
+                    width: 100%;
+                    background-color: var(--vscode-input-background);
+                    color: var(--vscode-input-foreground);
+                    border: 1px solid var(--vscode-input-border);
+                    padding: 6px;
+                    border-radius: 2px;
+                    font-family: var(--vscode-font-family);
+                    font-size: var(--vscode-font-size);">
+                <div id="dataset-results" style="
+                    max-height: 220px;
+                    overflow-y: auto;
+                    margin-top: 4px;
+                    border: 1px solid var(--vscode-dropdown-border);
+                    border-radius: 2px;
+                    background-color: var(--vscode-dropdown-background);
+                    color: var(--vscode-dropdown-foreground);
+                    font-family: var(--vscode-font-family);
+                    font-size: var(--vscode-font-size);"></div>
+            </div>
         </div>
         <input id="experiment-text-name" placeholder="experiment name" style="
             margin-top: 5px; 
@@ -182,6 +197,7 @@
         const vscode = acquireVsCodeApi();
         let selectedDatasets = [];
         let selectedNodeId = null;
+        let datasetsData = []; // full dataset list for the searchable picker
 
         // Add variable for the toggle button
         document.getElementById('toggle-config-button').addEventListener('click', () => {
@@ -215,11 +231,13 @@
         });
 
         document.getElementById('show-add-dataset-button').addEventListener('click', () => {
-            var datasetSelect = document.getElementById("datasets-select");
-            var showSatasetsButton = document.getElementById("show-add-dataset-button");
-            
-            datasetSelect.style.display = "inline";
-            showSatasetsButton.style.display = "none";
+            document.getElementById('show-add-dataset-button').style.display = "none";
+            var box = document.getElementById('dataset-search-box');
+            box.style.display = "block";
+            var input = document.getElementById('dataset-search-input');
+            input.value = "";
+            renderDatasetResults("");
+            input.focus();
         });
 
         document.getElementById('language-version').addEventListener('change', () => {
@@ -227,44 +245,111 @@
             vscode.postMessage({ command: 'setLanguageVersion', languageVersion: selectedLanguageVersion });
         });
 
-        document.getElementById('datasets-select').addEventListener('change', () => {
-            var selectedDatasetsContainer = document.getElementById('selected-datasets-container');
-            var datasetSelect = document.getElementById("datasets-select");
-            var selectedOption = datasetSelect.options[datasetSelect.selectedIndex];
-            var showSatasetsButton = document.getElementById("show-add-dataset-button");
-            
-            if (!selectedOption || selectedOption.text === "Choose one") return;
-            const selectedDataset = jsonData.find(item => item.id === selectedOption.value);
-            if (!selectedDataset) return;
-            const datasetNodeId = selectedDataset.node.id;
+        document.getElementById('dataset-search-input').addEventListener('input', () => {
+            renderDatasetResults(document.getElementById('dataset-search-input').value);
+        });
+
+        // Close the search box when clicking anywhere outside it (or the + button).
+        document.addEventListener('click', (e) => {
+            var box = document.getElementById('dataset-search-box');
+            if (!box || box.style.display === "none") return;
+            var showButton = document.getElementById('show-add-dataset-button');
+            if (!box.contains(e.target) && !showButton.contains(e.target)) {
+                closeDatasetSearch();
+            }
+        });
+
+        function closeDatasetSearch() {
+            document.getElementById('dataset-search-box').style.display = "none";
+            document.getElementById('dataset-search-input').value = "";
+            document.getElementById('show-add-dataset-button').style.display = "block";
+        }
+
+        // Renders the searchable, grouped, clickable dataset list.
+        function renderDatasetResults(filter) {
+            var results = document.getElementById('dataset-results');
+            results.innerHTML = "";
+            var query = (filter || "").trim().toLowerCase();
+            var data = Array.isArray(datasetsData) ? datasetsData : [];
+
+            // Group by node, applying the text filter to the dataset title.
+            var grouped = {};
+            data.forEach(item => {
+                if (query && item.title.toLowerCase().indexOf(query) === -1) return;
+                var nodeId = item.node.id;
+                if (!grouped[nodeId]) grouped[nodeId] = { name: item.node.name, datasets: [] };
+                grouped[nodeId].datasets.push(item);
+            });
+
+            var nodeIds = Object.keys(grouped);
+            if (nodeIds.length === 0) {
+                var empty = document.createElement("div");
+                empty.textContent = "No datasets found";
+                empty.style.padding = "6px 8px";
+                empty.style.opacity = "0.7";
+                results.appendChild(empty);
+                return;
+            }
+
+            nodeIds.forEach(nodeId => {
+                var header = document.createElement("div");
+                header.textContent = grouped[nodeId].name;
+                header.style.padding = "4px 8px";
+                header.style.fontWeight = "bold";
+                header.style.opacity = "0.8";
+                header.style.position = "sticky";
+                header.style.top = "0";
+                header.style.backgroundColor = "var(--vscode-dropdown-background)";
+                results.appendChild(header);
+
+                grouped[nodeId].datasets.forEach(item => {
+                    var row = document.createElement("div");
+                    row.textContent = item.title;
+                    row.title = `ID: ${item.id}`;
+                    row.style.padding = "5px 8px 5px 16px";
+                    row.style.cursor = "pointer";
+                    row.addEventListener("mouseenter", () => {
+                        row.style.backgroundColor = "var(--vscode-button-hoverBackground)";
+                    });
+                    row.addEventListener("mouseleave", () => {
+                        row.style.backgroundColor = "transparent";
+                    });
+                    row.addEventListener("click", () => addDatasetItem(item));
+                    results.appendChild(row);
+                });
+            });
+        }
+
+        // Adds a chosen dataset (same rules as before: single node, no duplicates).
+        function addDatasetItem(item) {
+            var showButton = document.getElementById("show-add-dataset-button");
+            var box = document.getElementById('dataset-search-box');
+            var datasetNodeId = item.node.id;
 
             // Enforce single node selection
             if (selectedNodeId === null) {
                 selectedNodeId = datasetNodeId;
             } else if (selectedNodeId !== datasetNodeId) {
                 vscode.postMessage({ command: 'warningSameNode' });
-                // Change display
-                datasetSelect.value = "";
-                datasetSelect.style.display = "none";
-                showSatasetsButton.style.display = "block";
+                box.style.display = "none";
+                showButton.style.display = "block";
                 return;
             }
 
             // Prevent duplicates
-            if (!selectedDatasets.find(dataset => dataset.id === selectedOption.value)) {
-                selectedDatasets.push({ id: selectedOption.value, name: selectedOption.text, nodeId: datasetNodeId });
+            if (!selectedDatasets.find(dataset => dataset.id === item.id)) {
+                selectedDatasets.push({ id: item.id, name: item.title, nodeId: datasetNodeId });
                 updateSelectedDatasets();
             }
 
-            // Send mesage with new datasets for the config creation
+            // Send message with new datasets for the config creation
             var selectedDatasetIds = selectedDatasets.map(dataset => dataset.id);
             vscode.postMessage({ command: 'addDatasets', datasets: selectedDatasetIds });
-            
-            // Change display
-            datasetSelect.value = "";
-            datasetSelect.style.display = "none";
-            showSatasetsButton.style.display = "block";
-        });
+
+            // Collapse the search box
+            box.style.display = "none";
+            showButton.style.display = "block";
+        }
 
         // Update the selected datasets list
         function updateSelectedDatasets() {
@@ -392,6 +477,9 @@
                     document.getElementById('project-status').innerText = "";
                     selectedDatasets = [];
                     selectedNodeId = null;
+                    document.getElementById('dataset-search-box').style.display = "none";
+                    document.getElementById('dataset-search-input').value = "";
+                    document.getElementById('show-add-dataset-button').style.display = "block";
                     break;
                 case 'showLoader':
                     document.getElementById('loader').innerHTML = '<div class="loader">';
@@ -419,39 +507,11 @@
                     });
                     break;
                 case 'getDatasets':
-                    jsonData = message.data.json;
-                    var datasetsSelect = document.getElementById('datasets-select');
-                    datasetsSelect.innerHTML = "";
-                    var groupedOptions = {};
-                    jsonData.forEach(item => {
-                        if (!groupedOptions[item.node.id]) {
-                            groupedOptions[item.node.id] = { name: item.node.name, datasets: [] };
-                        }
-                        groupedOptions[item.node.id].datasets.push(item);
-                    });
-
-                    // Add the "Choose one" option
-                    const placeholderOption = document.createElement("option");
-                    placeholderOption.value = "";
-                    placeholderOption.textContent = "Choose one";
-                    placeholderOption.hidden = true;
-                    placeholderOption.selected = true;
-                    datasetsSelect.appendChild(placeholderOption);
-
-                    // Add grouped options to select
-                    Object.keys(groupedOptions).forEach(nodeId => {
-                        var optgroup = document.createElement('optgroup');
-                        optgroup.label = groupedOptions[nodeId].name;
-
-                        groupedOptions[nodeId].datasets.forEach(item => {
-                            var newOption = document.createElement('option');
-                            newOption.innerText = item.title;
-                            newOption.setAttribute('value', item.id);
-                            newOption.setAttribute('title', `ID: ${item.id}`);
-                            optgroup.appendChild(newOption);
-                        });
-                        datasetsSelect.appendChild(optgroup);
-                    });
+                    datasetsData = message.data.json || [];
+                    // If the search box is currently open, refresh its contents.
+                    if (document.getElementById('dataset-search-box').style.display !== "none") {
+                        renderDatasetResults(document.getElementById('dataset-search-input').value);
+                    }
                     break;
                 case 'changeUploadStartExperimentSection':
                     document.getElementById('toggle-config-button').style.display = "block";
@@ -478,6 +538,9 @@
                     document.getElementById('datasets-div').style.display = "block";
                     document.getElementById('start-experiment-result').innerText = "";
                     document.getElementById('start-experiment-button').innerHTML = "Run in RAISE";
+                    document.getElementById('dataset-search-box').style.display = "none";
+                    document.getElementById('dataset-search-input').value = "";
+                    document.getElementById('show-add-dataset-button').style.display = "block";
                     break;
                 case 'datasetsFromConfig':
                     selectedDatasets = message.data;

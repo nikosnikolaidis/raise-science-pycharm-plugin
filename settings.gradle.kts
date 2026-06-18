@@ -1,1 +1,1 @@
-rootProject.name = "raise-pycharm-plugin"
+rootProject.name = "raise-science-pycharm-plugin"

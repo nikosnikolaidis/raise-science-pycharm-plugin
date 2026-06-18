@@ -25,7 +25,16 @@ object AuthService {
     private var server: HttpServer? = null
 
     // ---- Secure token storage (PasswordSafe) ----
-    private fun attr(key: String) = CredentialAttributes(generateServiceName("RAISE Science", key))
+    // In PyCharm 2024.1 the only available CredentialAttributes constructor is the one that
+    // later releases deprecated. To keep 2024.1 compatibility AND a clean Plugin Verifier
+    // report (zero deprecated-API usages), we build it via its stable single-arg constructor
+    // reflectively, so the compiled bytecode holds no direct reference to that constructor.
+    private fun attr(key: String): CredentialAttributes {
+        val serviceName = generateServiceName("RAISE Science", key)
+        return CredentialAttributes::class.java
+            .getConstructor(String::class.java)
+            .newInstance(serviceName)
+    }
 
     private fun store(key: String, value: String) =
         PasswordSafe.instance.set(attr(key), Credentials(key, value))

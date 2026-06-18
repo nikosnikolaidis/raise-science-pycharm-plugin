@@ -3,6 +3,8 @@ package eu.raisescience.plugin
 import com.google.gson.JsonObject
 import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.fileEditor.FileEditorManager
+import com.intellij.psi.PsiManager
 import eu.raisescience.plugin.editor.MaintainabilityCache
 import eu.raisescience.plugin.net.Http
 
@@ -55,9 +57,14 @@ object CodeMaintainability {
             }
         }
 
-        // Refresh highlighting on the EDT.
+        // Refresh highlighting on the EDT. Restart per open file (the no-arg restart()
+        // is deprecated).
         ApplicationManager.getApplication().invokeLater {
-            DaemonCodeAnalyzer.getInstance(panel.project).restart()
+            val daemon = DaemonCodeAnalyzer.getInstance(panel.project)
+            val psiManager = PsiManager.getInstance(panel.project)
+            for (vf in FileEditorManager.getInstance(panel.project).openFiles) {
+                psiManager.findFile(vf)?.let { daemon.restart(it) }
+            }
         }
     }
 
