@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Custom View</title>
+    <!-- RAISE bridge shim: provides acquireVsCodeApi() backed by the JCEF JS query.
+         Messages are queued until the native bridge is wired on page load. -->
+    <script>
+    (function(){
+        window.__raiseQueue = [];
+        window.__raiseReady = false;
+        window.__raiseNativeSend = null;
+        window.acquireVsCodeApi = function(){
+            return {
+                postMessage: function(msg){
+                    var s = JSON.stringify(msg);
+                    if (window.__raiseReady && window.__raiseNativeSend) { window.__raiseNativeSend(s); }
+                    else { window.__raiseQueue.push(s); }
+                },
+                getState: function(){ return undefined; },
+                setState: function(){}
+            };
+        };
+        window.__raiseFlush = function(){
+            window.__raiseReady = true;
+            if (window.__raiseNativeSend){
+                window.__raiseQueue.forEach(function(s){ window.__raiseNativeSend(s); });
+                window.__raiseQueue = [];
+            }
+        };
+    })();
+    </script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 10px;
+        }
+        button {
+            margin-top: 10px;
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <h2 style="color: var(--vscode-editor-foreground); font-family: var(--vscode-font-family);">
+        Run Experiments in RAISE and locally
+    </h2>
+    <button id="login-button" style="
+        background-color: var(--vscode-button-background); 
+        color: var(--vscode-button-foreground); 
+        border: none; 
+        padding: 6px 12px; 
+        border-radius: 2px; 
+        font-family: var(--vscode-font-family);
+        font-size: var(--vscode-font-size);">Login</button>
+    <h3 id="status-general" style="color: var(--vscode-editor-foreground); font-family: var(--vscode-font-family);"></h3>
+    <h3 id="project-status" style="color: var(--vscode-editor-foreground); font-family: var(--vscode-font-family);"></h3>
+    
+    <div id="experiment-section" style="display: none;">
+        <div id="datasets-div" style="margin-top: 15px; margin-bottom: 20px;">
+            <span style="display: block; color: var(--vscode-editor-foreground);">Datasets: </span>
+            <div id="selected-datasets-container" style="
+                margin-top: 5px; 
+                font-family: var(--vscode-font-family);
+                font-size: var(--vscode-font-size);"></div>
+            <button id="show-add-dataset-button" style="
+                display: block;
+                background-color: var(--vscode-button-background); 
+                color: var(--vscode-button-foreground); 
+                border: none; 
+                padding: 2px 8px; 
+                border-radius: 2px; 
+                font-family: var(--vscode-font-family);
+                font-size: var(--vscode-font-size);"> &#10010; </button>
+            <select id="datasets-select"style="
+                display: none;
+                background-color: var(--vscode-dropdown-background); 
+                color: var(--vscode-dropdown-foreground); 
+                border: 1px solid var(--vscode-dropdown-border); 
+                font-family: var(--vscode-font-family);
+                font-size: var(--vscode-font-size);"></select>
+        </div>
+        <input id="experiment-text-name" placeholder="experiment name" style="
+            margin-top: 5px; 
+            background-color: var(--vscode-input-background); 
+            color: var(--vscode-input-foreground); 
+            border: 1px solid var(--vscode-input-border); 
+            padding: 6px; 
+            border-radius: 2px; 
+            font-family: var(--vscode-font-family);
+            font-size: var(--vscode-font-size);">
+        <select id="language-version" style="
+            display: block;
+            margin-top: 5px;
+            margin-bottom: 20px;
+            background-color: var(--vscode-dropdown-background); 
+            color: var(--vscode-dropdown-foreground); 
+            border: 1px solid var(--vscode-dropdown-border); 
+            font-family: var(--vscode-font-family);
+            font-size: var(--vscode-font-size);"></select>
+        <button id="toggle-config-button" style="
+            display: none; 
+            background-color: var(--vscode-button-secondaryBackground); 
+            color: var(--vscode-button-secondaryForeground); 
+            border: none; 
+            padding: 4px 10px; 
+            border-radius: 2px; 
+            font-family: var(--vscode-font-family);
+            font-size: 11px;
+            cursor: pointer;
+            align-items: center;">⚙ Edit Config</button>
+        <button id="start-experiment-locally-button" style="
+            background-color: var(--vscode-button-secondaryBackground);
+            color: var(--vscode-button-secondaryForeground);
+            border: none; 
+            padding: 6px 12px; 
+            border-radius: 2px; 
+            font-family: var(--vscode-font-family);
+            font-size: var(--vscode-font-size);">Run Locally</button>
+        <button id="start-experiment-button" style="
+            background-color: var(--vscode-button-background); 
+            color: var(--vscode-button-foreground); 
+            border: none; 
+            padding: 6px 12px; 
+            border-radius: 2px; 
+            font-family: var(--vscode-font-family);
+            font-size: var(--vscode-font-size);">Run in RAISE</button>
+        <div id="start-experiment-result" style="margin-top: 10px; color: var(--vscode-editor-foreground);"></div>
+    </div>
+
+    <div id="loader"></div>
+
+    <script>
+        //Change button style onHover and onActive
+        //for all buttons
+        document.querySelectorAll("button").forEach(button => {
+            button.addEventListener("mouseenter", () => {
+                button.style.backgroundColor = "var(--vscode-button-hoverBackground)";
+            });
+            button.addEventListener("mouseleave", () => {
+                button.style.backgroundColor = "var(--vscode-button-background)";
+            });
+            button.addEventListener("mousedown", () => {
+                button.style.backgroundColor = "var(--vscode-button-activeBackground)";
+            });
+            button.addEventListener("mouseup", () => {
+                button.style.backgroundColor = "var(--vscode-button-hoverBackground)";
+            });
+        });
+        //for local execution button
+        localExecutionButton = document.getElementById('start-experiment-locally-button');
+        localExecutionButton.addEventListener("mouseenter", () => {
+            localExecutionButton.style.backgroundColor = "var(--vscode-button-secondaryHoverBackground)";
+        });
+        localExecutionButton.addEventListener("mouseleave", () => {
+            localExecutionButton.style.backgroundColor = "var(--vscode-button-secondaryBackground)";
+        });
+        localExecutionButton.addEventListener("mousedown", () => {
+            localExecutionButton.style.backgroundColor = "var(--vscode-button-secondaryActiveBackground)";
+        });
+        localExecutionButton.addEventListener("mouseup", () => {
+            localExecutionButton.style.backgroundColor = "var(--vscode-button-secondaryHoverBackground)";
+        });
+        //for config button
+        configButton = document.getElementById('toggle-config-button');
+        configButton.addEventListener("mouseenter", () => {
+            configButton.style.backgroundColor = "var(--vscode-button-secondaryHoverBackground)";
+        });
+        configButton.addEventListener("mouseleave", () => {
+            configButton.style.backgroundColor = "var(--vscode-button-secondaryBackground)";
+        });
+        configButton.addEventListener("mousedown", () => {
+            configButton.style.backgroundColor = "var(--vscode-button-secondaryActiveBackground)";
+        });
+        configButton.addEventListener("mouseup", () => {
+            configButton.style.backgroundColor = "var(--vscode-button-secondaryHoverBackground)";
+        });
+
+
+
+        const vscode = acquireVsCodeApi();
+        let selectedDatasets = [];
+        let selectedNodeId = null;
+
+        // Add variable for the toggle button
+        document.getElementById('toggle-config-button').addEventListener('click', () => {
+            const isHidden = document.getElementById('experiment-text-name').style.display === "none";
+            document.getElementById('experiment-text-name').style.display = isHidden ? "block" : "none";
+            document.getElementById('language-version').style.display = isHidden ? "block" : "none";
+            document.getElementById('toggle-config-button').innerText = isHidden ? "✖ Hide Config" : "⚙ Edit Config";
+            document.getElementById('datasets-div').style.display = isHidden ? "block" : "none";
+        });
+
+
+        //Listeners for buttons from webview
+        document.getElementById('login-button').addEventListener('click', () => {
+            vscode.postMessage({ command: 'login' });
+        });
+
+        document.getElementById('start-experiment-button').addEventListener('click', () => {
+            var selectedDatasetIds = selectedDatasets.map(dataset => dataset.id);
+            vscode.postMessage({ command: 'startExperiment', 
+                data: {name: document.getElementById('experiment-text-name').value,
+                        datasets: selectedDatasetIds,
+                        button: document.getElementById('start-experiment-button').innerHTML}
+                 });
+        });
+
+        document.getElementById('start-experiment-locally-button').addEventListener('click', () => {
+            var selectedDatasetIds = selectedDatasets.map(dataset => dataset.id);
+            vscode.postMessage({ command: 'startExperimentLocally', 
+                data: {datasets: selectedDatasetIds}
+                 });
+        });
+
+        document.getElementById('show-add-dataset-button').addEventListener('click', () => {
+            var datasetSelect = document.getElementById("datasets-select");
+            var showSatasetsButton = document.getElementById("show-add-dataset-button");
+            
+            datasetSelect.style.display = "inline";
+            showSatasetsButton.style.display = "none";
+        });
+
+        document.getElementById('language-version').addEventListener('change', () => {
+            var selectedLanguageVersion = document.getElementById('language-version').value;
+            vscode.postMessage({ command: 'setLanguageVersion', languageVersion: selectedLanguageVersion });
+        });
+
+        document.getElementById('datasets-select').addEventListener('change', () => {
+            var selectedDatasetsContainer = document.getElementById('selected-datasets-container');
+            var datasetSelect = document.getElementById("datasets-select");
+            var selectedOption = datasetSelect.options[datasetSelect.selectedIndex];
+            var showSatasetsButton = document.getElementById("show-add-dataset-button");
+            
+            if (!selectedOption || selectedOption.text === "Choose one") return;
+            const selectedDataset = jsonData.find(item => item.id === selectedOption.value);
+            if (!selectedDataset) return;
+            const datasetNodeId = selectedDataset.node.id;
+
+            // Enforce single node selection
+            if (selectedNodeId === null) {
+                selectedNodeId = datasetNodeId;
+            } else if (selectedNodeId !== datasetNodeId) {
+                vscode.postMessage({ command: 'warningSameNode' });
+                // Change display
+                datasetSelect.value = "";
+                datasetSelect.style.display = "none";
+                showSatasetsButton.style.display = "block";
+                return;
+            }
+
+            // Prevent duplicates
+            if (!selectedDatasets.find(dataset => dataset.id === selectedOption.value)) {
+                selectedDatasets.push({ id: selectedOption.value, name: selectedOption.text, nodeId: datasetNodeId });
+                updateSelectedDatasets();
+            }
+
+            // Send mesage with new datasets for the config creation
+            var selectedDatasetIds = selectedDatasets.map(dataset => dataset.id);
+            vscode.postMessage({ command: 'addDatasets', datasets: selectedDatasetIds });
+            
+            // Change display
+            datasetSelect.value = "";
+            datasetSelect.style.display = "none";
+            showSatasetsButton.style.display = "block";
+        });
+
+        // Update the selected datasets list
+        function updateSelectedDatasets() {
+            var selectedDatasetsContainer = document.getElementById('selected-datasets-container');
+            selectedDatasetsContainer.innerHTML = "";
+
+            selectedDatasets.forEach(dataset => {
+                const datasetItem = document.createElement("div");
+                datasetItem.style.display = "flex";
+                datasetItem.style.alignItems = "center";
+                datasetItem.style.marginBottom = "5px";
+
+                const datasetName = document.createElement("span");
+                datasetName.textContent = dataset.name;
+                datasetName.style.flexGrow = "1";
+                datasetName.style.color = "var(--vscode-editor-foreground)";
+                datasetName.title = `ID: ${dataset.id}`;
+
+                // Copy Button
+                const copyButton = document.createElement("button");
+                copyButton.innerHTML = "&#10066;";
+                copyButton.title = "Copy ID";
+                styleButton(copyButton);
+
+                copyButton.addEventListener("click", () => {
+                    navigator.clipboard.writeText(dataset.id)
+                    // vscode.postMessage({ command: 'downloadDataset', data: { dataset: dataset.id }});
+                });
+
+                // Download Button
+                const downloadButton = document.createElement("button");
+                downloadButton.innerHTML = "&#x2193;";
+                downloadButton.title = "Download Sample";
+                styleButton(downloadButton);
+
+                downloadButton.addEventListener("click", () => {
+                    vscode.postMessage({ command: 'downloadDataset', data: { dataset: dataset.id }});
+                });
+
+
+                // Delete Button
+                const deleteButton = document.createElement("button");
+                deleteButton.textContent = "X";
+                deleteButton.title = "Remove";
+                styleButton(deleteButton);
+
+                deleteButton.addEventListener("click", () => {
+                    selectedDatasets = selectedDatasets.filter(d => d !== dataset);
+                    updateSelectedDatasets();
+
+                    // If all datasets are removed, reset node selection
+                    if (selectedDatasets.length === 0) {
+                        selectedNodeId = null;
+                    }
+
+                    // Send mesage with new datasets for the config creation
+                    var selectedDatasetIds = selectedDatasets.map(dataset => dataset.id);
+                    vscode.postMessage({ command: 'addDatasets', datasets: selectedDatasetIds});
+                });
+
+                datasetItem.appendChild(datasetName);
+                datasetItem.appendChild(copyButton);
+                datasetItem.appendChild(downloadButton);
+                datasetItem.appendChild(deleteButton);
+                selectedDatasetsContainer.appendChild(datasetItem);
+            });
+        }
+
+        // Helper function to style buttons dynamically
+        function styleButton(button) {
+            button.style.marginLeft = "5px";
+            button.style.backgroundColor = "var(--vscode-button-background)";
+            button.style.color = "var(--vscode-button-foreground)";
+            button.style.border = "none";
+            button.style.padding = "4px 8px";
+            button.style.cursor = "pointer";
+            button.style.borderRadius = "2px";
+
+            button.addEventListener("mouseenter", () => {
+                button.style.backgroundColor = "var(--vscode-button-hoverBackground)";
+            });
+            button.addEventListener("mouseleave", () => {
+                button.style.backgroundColor = "var(--vscode-button-background)";
+            });
+            button.addEventListener("mousedown", () => {
+                button.style.backgroundColor = "var(--vscode-button-activeBackground)";
+            });
+            button.addEventListener("mouseup", () => {
+                button.style.backgroundColor = "var(--vscode-button-hoverBackground)";
+            });
+        }
+        
+
+        //Listeners to get messages from extension
+        window.addEventListener('message', (event) => {
+            const message = event.data;
+            switch (message.command) {
+                case 'authSuccess':
+                    document.getElementById('status-general').innerText = 'Hello ' +message.data+ '!';
+                    break;
+                case 'authFailure':
+                    document.getElementById('status-general').innerText = 'Authentication failed. Please try again.';
+                    break;
+                case 'projectNew':
+                    var projectStatus= document.getElementById('project-status');
+                    projectStatus.style.display = "block";
+                    projectStatus.innerText = 'New Project!';
+                    break;
+                case 'pojectExisting':
+                    var projectStatus= document.getElementById('project-status');
+                    projectStatus.style.display = "block";
+                    projectStatus.innerText = 'Project: ' +message.data;
+                    break;
+                case 'enableExperimentSection':
+                    var experimentSection = document.getElementById('experiment-section');
+                    experimentSection.style.display = "block";
+                    var loginButton = document.getElementById('login-button');
+                    loginButton.style.display = "none";
+                    break;
+                case 'resetLogin':
+                    // Auth was lost (expired/refresh failed) or the config was removed.
+                    document.getElementById('experiment-section').style.display = "none";
+                    document.getElementById('login-button').style.display = "block";
+                    document.getElementById('status-general').innerText = "";
+                    document.getElementById('project-status').innerText = "";
+                    selectedDatasets = [];
+                    selectedNodeId = null;
+                    break;
+                case 'showLoader':
+                    document.getElementById('loader').innerHTML = '<div class="loader">';
+                    break;
+                case 'hideLoader':
+                    document.getElementById('loader').innerHTML = '';
+                    break;
+                case 'startExperimentResult':
+                    document.getElementById('start-experiment-result').innerText = message.data;
+                    break;
+                case 'getSelectedLanguageVersion':
+                    var selectedLanguageVersion = message.data;
+                    var languageSelect = document.getElementById('language-version');
+                    languageSelect.value = selectedLanguageVersion;
+                    break;
+                case 'getLanguageVersions':
+                    jsonData = message.data;
+                    var languageSelect = document.getElementById('language-version');
+                    languageSelect.innerHTML = "";
+                    jsonData.forEach(version => {
+                        var newOption = document.createElement('option');
+                        newOption.innerText = version.name +" "+ version.version;
+                        newOption.setAttribute('value', version.id);
+                        languageSelect.appendChild(newOption);
+                    });
+                    break;
+                case 'getDatasets':
+                    jsonData = message.data.json;
+                    var datasetsSelect = document.getElementById('datasets-select');
+                    datasetsSelect.innerHTML = "";
+                    var groupedOptions = {};
+                    jsonData.forEach(item => {
+                        if (!groupedOptions[item.node.id]) {
+                            groupedOptions[item.node.id] = { name: item.node.name, datasets: [] };
+                        }
+                        groupedOptions[item.node.id].datasets.push(item);
+                    });
+
+                    // Add the "Choose one" option
+                    const placeholderOption = document.createElement("option");
+                    placeholderOption.value = "";
+                    placeholderOption.textContent = "Choose one";
+                    placeholderOption.hidden = true;
+                    placeholderOption.selected = true;
+                    datasetsSelect.appendChild(placeholderOption);
+
+                    // Add grouped options to select
+                    Object.keys(groupedOptions).forEach(nodeId => {
+                        var optgroup = document.createElement('optgroup');
+                        optgroup.label = groupedOptions[nodeId].name;
+
+                        groupedOptions[nodeId].datasets.forEach(item => {
+                            var newOption = document.createElement('option');
+                            newOption.innerText = item.title;
+                            newOption.setAttribute('value', item.id);
+                            newOption.setAttribute('title', `ID: ${item.id}`);
+                            optgroup.appendChild(newOption);
+                        });
+                        datasetsSelect.appendChild(optgroup);
+                    });
+                    break;
+                case 'changeUploadStartExperimentSection':
+                    document.getElementById('toggle-config-button').style.display = "block";
+                    document.getElementById('experiment-text-name').style.display = "none";
+                    document.getElementById('language-version').style.display = "none";
+                    document.getElementById('toggle-config-button').innerText = "⚙ Edit Config";
+                    document.getElementById('datasets-div').style.display = "none";
+
+                    // Pre-fill the experiment name with the suggestion from TS
+                    if (message.suggestedName) {
+                        document.getElementById('experiment-text-name').value = message.suggestedName;
+                    }
+                    
+                    var uploadButton = document.getElementById('start-experiment-button');
+                    uploadButton.innerHTML = "Run in RAISE again";
+                    break;
+                case 'newProjectMode':
+                    // Restore the initial "create a new project" layout (inverse of
+                    // changeUploadStartExperimentSection). Used when there is no project yet.
+                    document.getElementById('toggle-config-button').style.display = "none";
+                    document.getElementById('experiment-text-name').style.display = "block";
+                    document.getElementById('experiment-text-name').value = "";
+                    document.getElementById('language-version').style.display = "block";
+                    document.getElementById('datasets-div').style.display = "block";
+                    document.getElementById('start-experiment-result').innerText = "";
+                    document.getElementById('start-experiment-button').innerHTML = "Run in RAISE";
+                    break;
+                case 'datasetsFromConfig':
+                    selectedDatasets = message.data;
+                    updateSelectedDatasets();
+                    break;
+            }
+        });
+    </script>
+
+    <style>
+        .loader {
+            margin-top: 10px;
+            border: 10px solid #f3f3f3; /* Light grey */
+            border-top: 10px solid #3498db; /* Blue */
+            border-radius: 50%;
+            width: 30px;
+            height: 30px;
+            animation: spin 2s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</body>
+</html>

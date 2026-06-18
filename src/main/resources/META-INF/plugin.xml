@@ -1,0 +1,38 @@
+<idea-plugin>
+    <id>eu.raisescience.raise-science</id>
+    <name>RAISE Science</name>
+    <vendor email="info@raise-science.eu" url="https://raise-science.eu">RAISE Science</vendor>
+
+    <description><![CDATA[
+        Provides a simpler interaction with the RAISE platform from PyCharm.
+        Log in, create RAISE projects, upload your code, and run experiments
+        either on the RAISE infrastructure or locally.
+        either on the RAISE infrastructure or locally.
+    ]]></description>
+
+    <!-- PyCharm Community is the base IDE; depends on the Python module -->
+    <depends>com.intellij.modules.platform</depends>
+    <depends>com.intellij.modules.python</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <!-- Left-side tool window hosting the JCEF web UI -->
+        <toolWindow
+            id="RAISE Science"
+            anchor="left"
+            icon="/icons/raise.svg"
+            factoryClass="eu.raisescience.plugin.RaiseToolWindowFactory"/>
+
+        <!-- Backslash-path warning in main.py (equivalent of the VS Code slash checker) -->
+        <annotator
+            language="Python"
+            implementationClass="eu.raisescience.plugin.editor.SlashAnnotator"/>
+
+        <!-- Code-maintainability warnings + metrics (evaluator service) -->
+        <annotator
+            language="Python"
+            implementationClass="eu.raisescience.plugin.editor.MaintainabilityAnnotator"/>
+
+        <!-- Notification group used across the plugin -->
+        <notificationGroup id="RAISE Science" displayType="BALLOON"/>
+    </extensions>
+</idea-plugin>
