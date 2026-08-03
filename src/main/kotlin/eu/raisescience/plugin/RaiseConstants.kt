@@ -7,13 +7,9 @@ package eu.raisescience.plugin
 object RaiseConstants {
     // ---- Develop environment (default) ----
 //    const val API_URL_PORTAL = "https://develop.api.portal.raise-science.eu"
-//    const val API_URL_SCRIPT = "https://develop.script.raise-science.eu"
-//    const val API_URL_EVALUATOR = "https://develop.evaluator.raise-science.eu"
 
     // ---- Production environment (uncomment to use) ----
      const val API_URL_PORTAL = "https://api.portal.raise-science.eu"
-     const val API_URL_SCRIPT = "https://script.raise-science.eu"
-     const val API_URL_EVALUATOR = "https://evaluator.raise-science.eu"
 
     // ---- Keycloak / SSO ----
     const val SSO_BASE = "https://sso.raise-science.eu/realms/RAISE/protocol/openid-connect"

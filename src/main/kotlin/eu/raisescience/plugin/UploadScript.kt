@@ -6,7 +6,6 @@ import eu.raisescience.plugin.net.Http
 import eu.raisescience.plugin.net.Json
 import eu.raisescience.plugin.util.Notifier
 import java.io.File
-import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -35,15 +34,6 @@ object UploadScript {
         }
     }
 
-    fun getScriptGitName(token: String, scriptId: String): String {
-        return try {
-            val resp = Http.get("${RaiseConstants.API_URL_PORTAL}/script/$scriptId", token)
-            Json.successObject(resp.json())?.get("gitName")?.asString ?: ""
-        } catch (e: Exception) {
-            ""
-        }
-    }
-
     fun uploadScript(token: String, scriptName: String, datasetIds: List<String>, panel: RaisePanel) {
         val base = File(panel.basePath)
         val mainPy = base.walkTopDown().firstOrNull { it.isFile && it.name == "main.py" }
@@ -62,10 +52,9 @@ object UploadScript {
 
         try {
             panel.showLoader()
-            val uuid = UUID.randomUUID().toString()
             val resp = Http.postMultipartFile(
-                "${RaiseConstants.API_URL_SCRIPT}/commit/zip/$uuid",
-                "files", zipFile.toPath(), "script.zip", "application/x-zip-compressed"
+                "${RaiseConstants.API_URL_PORTAL}/script/upload",
+                "scriptFile", zipFile.toPath(), "script.zip", "application/x-zip-compressed", token
             )
             if (!resp.isSuccess) {
                 Notifier.error(panel.project, "Error with communication with RAISE portal.")

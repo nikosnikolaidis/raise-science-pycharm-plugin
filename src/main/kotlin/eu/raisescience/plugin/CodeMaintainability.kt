@@ -8,24 +8,22 @@ import com.intellij.psi.PsiManager
 import eu.raisescience.plugin.editor.MaintainabilityCache
 import eu.raisescience.plugin.net.Http
 
-/** Fetches code-maintainability analysis from the evaluator. Mirrors codeQuality.ts. */
+/** Fetches code-maintainability analysis from the portal. */
 object CodeMaintainability {
 
     fun fetch(token: String, panel: RaisePanel) {
         val scriptId = panel.scriptId ?: return
         if (!UploadScript.scriptTested(token, scriptId)) return
 
-        val gitName = UploadScript.getScriptGitName(token, scriptId)
-        if (gitName.isEmpty()) return
-
         val resp = try {
-            Http.get("${RaiseConstants.API_URL_EVALUATOR}/project_analysis?gitName=$gitName")
+            Http.get("${RaiseConstants.API_URL_PORTAL}/script/$scriptId/maintainability-analysis", token)
         } catch (e: Exception) {
             return
         }
         if (!resp.isSuccess) return
 
-        val data = runCatching { resp.json().asJsonObject }.getOrNull() ?: return
+        // The analysis payload is now nested under successObject.
+        val data = runCatching { resp.json().asJsonObject.getAsJsonObject("successObject") }.getOrNull() ?: return
         val projName = data.get("name")?.asString ?: ""
         val repoPrefix = "/repos/$projName/"
 

@@ -36,31 +36,25 @@ object Datasets {
     /**
      * Lists ALL datasets for the picker (matching the VS Code behaviour: show every
      * dataset; selecting one that isn't permitted gets it added to the project).
-     *
-     * The develop portal endpoints changed and now want query parameters
-     * (e.g. /dataset/dashboard needs a DatasetStatusFilterId enum; /dataset/experiment-permitted
-     * needs a ProjectId). Since the exact enum values aren't published in the spec, we try a
-     * list of candidate endpoints and use the first one that returns HTTP 200. All responses
-     * are normalized to the shape the web UI expects: { id, title, node: { id, name } }.
      */
     private fun fetchDatasets(token: String, panel: RaisePanel): JsonArray {
         val base = RaiseConstants.API_URL_PORTAL
         val pid = panel.projectId
 
-        val candidates = buildList {
-            // The user's datasets ("all my datasets"); try common enum values for the status filter.
-            add("$base/dataset/dashboard?Skip=0&Take=1000&DatasetStatusFilterId=1")
-            add("$base/dataset/dashboard?Skip=0&Take=1000&DatasetStatusFilterId=2")
-            add("$base/dataset/dashboard?Skip=0&Take=1000&DatasetStatusFilterId=3")
-            // Public marketplace datasets (no problematic enum).
-            add("$base/dataset/marketplace?Skip=0&Take=1000")
+        // Endpoints to aggregate. Each dashboard status filter returns a distinct set.
+        val endpoints = buildList {
+            add("$base/dataset/dashboard?skip=0&take=1000&datasetStatusFilterId=1") // own datasets
+            add("$base/dataset/dashboard?skip=0&take=1000&datasetStatusFilterId=2") // shared datasets
             // Permitted-for-project list, if a project already exists.
             if (!pid.isNullOrEmpty()) add("$base/dataset/experiment-permitted?ProjectId=$pid")
         }
 
+        val byId = LinkedHashMap<String, JsonElement>()
+        var anySuccess = false
         var lastStatus = -1
         var lastBody = ""
-        for (url in candidates) {
+
+        for (url in endpoints) {
             val resp = try {
                 Http.get(url, token)
             } catch (e: Exception) {
@@ -68,17 +62,31 @@ object Datasets {
                 continue
             }
             if (resp.isSuccess) {
-                return normalizeDatasets(resp.json().asJsonObject.get("successObject"))
+                anySuccess = true
+                val normalized = normalizeDatasets(resp.json().asJsonObject.get("successObject"))
+                for (el in normalized) {
+                    if (!el.isJsonObject) continue
+                    val id = el.asJsonObject.get("id")?.asString ?: continue
+                    if (!byId.containsKey(id)) byId[id] = el
+                }
+            } else {
+                lastStatus = resp.status
+                lastBody = resp.body
             }
-            lastStatus = resp.status
-            lastBody = resp.body
         }
 
-        Notifier.error(
-            panel.project,
-            "Error contacting RAISE portal (datasets): HTTP $lastStatus. " + lastBody.take(300)
-        )
-        return JsonArray()
+        // Only surface an error if EVERY endpoint failed; a partial success still lists datasets.
+        if (!anySuccess) {
+            Notifier.error(
+                panel.project,
+                "Error contacting RAISE portal (datasets): HTTP $lastStatus. " + lastBody.take(300)
+            )
+            return JsonArray()
+        }
+
+        val merged = JsonArray()
+        byId.values.forEach { merged.add(it) }
+        return merged
     }
 
     /** Accepts either a plain array or a paged container and normalizes each item. */

@@ -103,7 +103,7 @@ object Http {
     }
 
     /**
-     * multipart/form-data POST of a single file under field name "files".
+     * multipart/form-data POST of a single file under the given field name.
      * Replaces the FormData upload used by the script service.
      */
     fun postMultipartFile(
